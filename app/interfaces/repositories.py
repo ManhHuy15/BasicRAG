@@ -4,11 +4,11 @@ from dto.response import ChunkData
 
 
 class ChunkRepositoryInterface(Protocol):
-    """Truy cập bảng vector của LangChain.
+    """Direct access to LangChain's vector tables.
 
-    Là nơi DUY NHẤT chạy SQL thô lên langchain_pg_embedding / langchain_pg_collection.
-    Bảng đó do THƯ VIỆN NGOÀI tạo và sở hữu — gom một chỗ để nâng version LangChain
-    thì chỉ phải sửa một file.
+    The ONLY place that runs raw SQL against langchain_pg_embedding / langchain_pg_collection.
+    Those tables are owned by an external library — isolating SQL here limits blast radius
+    if LangChain changes its schema across upgrades.
     """
 
     async def delete_by_source(self, source: str) -> int: ...

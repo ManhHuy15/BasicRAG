@@ -25,10 +25,10 @@ from services.training_service import TrainingService
 
 @lru_cache
 def get_db_engine() -> AsyncEngine:
-    """Tự quản engine thay vì để PGVector tạo ngầm từ chuỗi kết nối.
+    """Manage the SQLAlchemy engine explicitly instead of letting PGVector create one implicitly.
 
-    Nhờ vậy lifespan có thể chạy CREATE EXTENSION lúc khởi động và đóng pool
-    tường minh lúc tắt, thay vì phải chọc vào thuộc tính private _async_engine.
+    This allows lifespan to run CREATE EXTENSION on startup and explicitly dispose
+    the connection pool on shutdown without touching private attributes.
     """
     return create_async_engine(get_settings().DATABASE_URL, pool_pre_ping=True)
 
@@ -72,7 +72,7 @@ def get_llm() -> ChatOpenAI:
 
 @lru_cache
 def get_rewrite_llm() -> ChatOpenAI:
-    """Model riêng, nhẹ/rẻ hơn, chỉ dùng để viết lại câu hỏi."""
+    """Dedicated lightweight/cheaper model used for query rewriting and summarization."""
     return _build_chat_llm(get_settings().REWRITE_MODEL)
 
 

@@ -4,7 +4,7 @@ from pathlib import Path
 from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# core/config.py -> core/ -> app/ -> project root (nơi chứa .env)
+# core/config.py -> core/ -> app/ -> project root (where .env lives)
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 
@@ -16,16 +16,16 @@ class Settings(BaseSettings):
         populate_by_name=True,
     )
 
-    # Môi trường chạy: "develop" (hoặc "development"/"dev") sẽ bật Swagger UI (/docs, /redoc, /openapi.json).
-    # Mặc định "production" để tắt docs nếu quên cấu hình khi deploy.
+    # Runtime environment: "develop" (or "development"/"dev") enables Swagger UI (/docs, /redoc, /openapi.json).
+    # Defaults to "production" so docs stay disabled if omitted in deployment.
     ENVIRONMENT: str = "production"
 
-    # Danh sách origin cho CORS, ngăn cách bởi dấu phẩy (VD: "https://app.example.com,http://localhost:3000")
-    # Mặc định "*" cho môi trường dev; production nên đặt domain cụ thể.
+    # Comma-separated CORS origins (e.g., "https://app.example.com,http://localhost:3000").
+    # Defaults to "*" for local development; restrict to specific domains in production.
     CORS_ORIGINS: str = "*"
 
-    # Cấu hình LLM (hỗ trợ OpenAI và mọi provider tương thích OpenAI qua LLM_BASE_URL:
-    # Cloudflare Workers AI, Google Gemini, OpenRouter, LiteLLM, Ollama, vLLM...)
+    # LLM configuration (supports OpenAI and any OpenAI-compatible provider via LLM_BASE_URL:
+    # Cloudflare Workers AI, Google Gemini, OpenRouter, LiteLLM, Ollama, vLLM, etc.)
     LLM_API_KEY: str = Field(
         validation_alias=AliasChoices("LLM_API_KEY", "OPENAI_API_KEY")
     )
@@ -35,42 +35,42 @@ class Settings(BaseSettings):
     )
     LLM_MODEL: str = "gpt-5.4-mini"
     REWRITE_MODEL: str = "gpt-5.4-nano"
-    # Để trống trong .env (LLM_TEMPERATURE=) nếu dùng model không hỗ trợ tham số temperature.
+    # Leave empty in .env (LLM_TEMPERATURE=) if the model does not support the temperature parameter.
     LLM_TEMPERATURE: float | None = 0.0
 
-    # Cấu hình Embedding (để trống EMBEDDING_API_KEY / EMBEDDING_BASE_URL sẽ tự dùng chung với LLM_*)
+    # Embedding configuration (leaving EMBEDDING_API_KEY / EMBEDDING_BASE_URL empty falls back to LLM_*)
     EMBEDDING_API_KEY: str | None = None
     EMBEDDING_BASE_URL: str | None = None
     EMBEDDING_MODEL: str = "text-embedding-3-small"
 
-    # Database PostgreSQL + pgvector
+    # PostgreSQL + pgvector database
     DATABASE_URL: str
     COLLECTION_NAME: str = "rag_knowledge_base"
 
-    # Khoá xác thực service-to-service (header X-API-Key).
+    # Service-to-service authentication key (X-API-Key header).
     #
-    # Mạng nội bộ mới là hàng rào CHÍNH, key này là lớp bảo hiểm cho 3 tình huống:
-    #   1. Vô tình publish port ra internet mà thiếu xác thực
-    #   2. Docker network không cách ly các container với nhau
-    #   3. SSRF từ backend gọi từ bên trong mạng nội bộ
+    # Private networking is the PRIMARY barrier; this key provides defense-in-depth against:
+    #   1. Accidentally exposing the port to the public internet without auth
+    #   2. Unisolated containers sharing a Docker network
+    #   3. SSRF from another backend inside the internal network
     #
-    # BẮT BUỘC có trong .env — thiếu là app không khởi động, tránh quên bật xác thực ở production.
+    # REQUIRED in .env — the app refuses to start without it to prevent unauthenticated deploys.
     SERVICE_API_KEY: str
 
-    # Cấu hình RAG pipeline
+    # RAG pipeline configuration
     ENABLE_QUERY_REWRITE: bool = True
-    # System prompt tuỳ biến theo từng dự án; để trống sẽ dùng prompt mặc định trong core/const.py
+    # Project-specific system prompt; leave empty to use DEFAULT_SYSTEM_PROMPT from core/const.py
     SYSTEM_PROMPT: str = ""
-    # Ngôn ngữ Tesseract OCR (VD: "vie+eng", "eng", "jpn+eng")
+    # Tesseract OCR languages (e.g., "vie+eng", "eng", "jpn+eng")
     OCR_LANG: str = "vie+eng"
 
-    # Kích thước chunk: đủ lớn để không xé đôi bảng/đoạn văn có cấu trúc.
-    # Lưu ý: đổi giá trị này cần nạp lại tài liệu — chunk cũ trong vector DB không tự cắt lại.
+    # Chunking parameters: large enough to avoid splitting tables or structured paragraphs.
+    # Note: changing these requires re-indexing documents — existing chunks in the vector DB are not re-split.
     CHUNK_SIZE: int = 1500
     CHUNK_OVERLAP: int = 200
     RETRIEVER_K: int = 5
 
-    # Quản lý Context Window (Hybrid: Rolling Summary + Sliding Window / Char Budget)
+    # Context Window Management (Hybrid: Rolling Summary + Sliding Window / Char Budget)
     MAX_HISTORY_MESSAGES: int = 10
     MAX_HISTORY_CHARS: int = 6000
     MAX_CONTEXT_CHARS: int = 12000

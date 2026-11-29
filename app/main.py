@@ -30,17 +30,17 @@ settings = get_settings()
 async def lifespan(app: FastAPI):
     await init_database(get_db_engine())
     get_vector_store()
-    logger.info("Da ket noi database vector, san sang phuc vu")
+    logger.info("Connected to vector database, ready to serve")
 
     yield
 
     await get_db_engine().dispose()
-    logger.info("Da dong ket noi database, tat an toan")
+    logger.info("Database connections closed, shutdown complete")
 
 
 app = FastAPI(
     title="RAG AI Service",
-    description="API xử lý RAG, Chunking và Embedding dùng chung cho hệ thống",
+    description="Reusable RAG, Chunking, and Embedding microservice",
     version="1.0.0",
     lifespan=lifespan,
     docs_url="/docs" if settings.is_dev else None,
@@ -48,7 +48,7 @@ app = FastAPI(
     openapi_url="/openapi.json" if settings.is_dev else None,
 )
 
-# Cấu hình CORS theo biến môi trường CORS_ORIGINS
+# Configure CORS from CORS_ORIGINS environment variable
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
@@ -57,7 +57,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Mọi lỗi cũng trả về đúng vỏ BaseResponse, không còn {"detail": ...} lạc lõng
+# Wrap all errors in the standard BaseResponse envelope instead of raw {"detail": ...}
 register_exception_handlers(app)
 
 app.include_router(training_controller.router)
@@ -68,7 +68,7 @@ app.include_router(chat_controller.router)
 @app.get("/", response_model=BaseResponse[HealthData], tags=["Health"])
 async def root():
     return BaseResponse[HealthData](
-        message=f"{app.title} đang hoạt động bình thường!",
+        message=f"{app.title} is running normally.",
         data=HealthData(service=app.title, version=app.version),
     )
 
@@ -78,12 +78,11 @@ if __name__ == "__main__":
     server = uvicorn.Server(config)
 
     if sys.platform == "win32":
-        # Trên Windows, uvicorn HARD-CODE ProactorEventLoop khi không chạy qua
-        # subprocess (xem uvicorn/loops/asyncio.py) — mà psycopg3 async KHÔNG chạy
-        # được với loop này. Vì uvicorn truyền loop_factory tường minh nên
-        # asyncio.set_event_loop_policy() hoàn toàn VÔ TÁC DỤNG.
-        # Cách duy nhất: tự gọi asyncio.run với loop_factory của mình.
+        # On Windows, uvicorn hardcodes ProactorEventLoop when run directly (see
+        # uvicorn/loops/asyncio.py), which is incompatible with psycopg3 async.
+        # Because uvicorn passes loop_factory explicitly, asyncio.set_event_loop_policy()
+        # has no effect — so we invoke asyncio.run with SelectorEventLoop directly.
         asyncio.run(server.serve(), loop_factory=asyncio.SelectorEventLoop)
     else:
-        # Linux/Docker không có ProactorEventLoop nên chạy bình thường.
+        # Linux/Docker does not use ProactorEventLoop and runs normally.
         server.run()

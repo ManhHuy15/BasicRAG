@@ -1,10 +1,10 @@
 class UnsupportedFileError(Exception):
-    """File không thuộc định dạng được hỗ trợ."""
+    """Raised when an uploaded file has an unsupported format."""
 
 
 class EmptyContentError(Exception):
-    """Đọc được file nhưng không bóc tách được nội dung chữ nào."""
+    """Raised when a file is readable but contains no extractable text."""
 
 
 class FileReadError(Exception):
-    """File hỏng hoặc không đọc được."""
+    """Raised when a file is corrupted or cannot be read."""

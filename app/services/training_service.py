@@ -12,9 +12,9 @@ logger = logging.getLogger(__name__)
 
 
 class TrainingService:
-    """NẠP kiến thức: file upload → loader → indexing → response.
+    """Knowledge ingestion: uploaded file -> loader -> indexing -> response.
 
-    Chỉ làm một việc. Xem/xoá kho kiến thức là việc của KnowledgeService.
+    Single responsibility. Inspecting/deleting knowledge belongs to KnowledgeService.
     """
 
     def __init__(
@@ -32,31 +32,31 @@ class TrainingService:
         file_bytes = await file.read()
         metadata = {
             "type": "training_data",
-            # source = khoá kỹ thuật để xoá/ghi đè. KHÔNG đem đi embedding.
+            # source = technical key used for overwrite/deletion. NOT embedded.
             "source": file_request.document_id,
-            # file_name = tên đọc được, dùng làm ngữ cảnh cho chunk khi embedding.
+            # file_name = human-readable name used as context prefix for embeddings.
             "file_name": file.filename,
         }
 
         try:
-            # pypdf và OCR chạy đồng bộ, nặng CPU → đẩy sang thread để không chặn event loop
+            # PyMuPDF and OCR are synchronous & CPU-bound -> offload to a thread to avoid blocking the event loop
             docs = await asyncio.to_thread(
                 self.loader.load, file.filename, file_bytes, metadata
             )
         except (UnsupportedFileError, EmptyContentError, FileReadError) as e:
             raise HTTPException(status_code=400, detail=str(e))
         except Exception as e:
-            logger.error(f"Lỗi khi đọc file '{file.filename}': {e}")
+            logger.error(f"Error reading file '{file.filename}': {e}")
             raise HTTPException(status_code=500, detail=str(e))
 
         try:
             chunks_count = await self.indexing.index_documents(docs)
         except Exception as e:
-            logger.error(f"Lỗi khi index file '{file.filename}': {e}")
+            logger.error(f"Error indexing file '{file.filename}': {e}")
             raise HTTPException(status_code=500, detail=str(e))
 
         return BaseResponse[TrainingData](
-            message=f"Training thành công! Đã học được {chunks_count} đoạn từ '{file.filename}'.",
+            message=f"Training succeeded! Indexed {chunks_count} chunk(s) from '{file.filename}'.",
             data=TrainingData(
                 document_id=file_request.document_id,
                 chunks=chunks_count,

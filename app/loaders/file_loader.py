@@ -13,19 +13,19 @@ logger = logging.getLogger(__name__)
 
 SUPPORTED_EXTENSIONS = (".md", ".txt", ".pdf", ".png", ".jpg", ".jpeg")
 
-# Ngưỡng tối thiểu số ký tự trên 1 trang PDF để coi là trang text;
-# dưới ngưỡng này sẽ coi là trang scan/ảnh và tự động fallback sang Tesseract OCR.
+# Minimum extracted characters on a PDF page to treat it as selectable text;
+# pages below this threshold are treated as scanned/image pages and fall back to Tesseract OCR.
 _MIN_TEXT_CHARS_PER_PAGE = 20
 _OCR_DPI = 200
 
 
 class FileLoader:
-    """File → List[Document]. CHỈ đọc, không cắt.
+    """File -> list[Document]. Reading only — no chunking.
 
-    Nhiệm vụ duy nhất: bóc chữ ra khỏi file và giữ nguyên những gì định dạng cho sẵn
-    (PDF cho các trang, markdown cho text thô). Mọi quyết định CẮT thuộc về Chunker.
+    Sole responsibility: extract text from files while preserving native format structure
+    (Markdown headings, PDF layout). All chunking decisions belong to Chunker.
 
-    Mỗi Document mang metadata "file_type" để Chunker biết áp chiến lược nào.
+    Each Document carries a `file_type` metadata field so Chunker knows which strategy to apply.
     """
 
     def __init__(self, ocr_lang: str = "vie+eng"):
@@ -44,43 +44,43 @@ class FileLoader:
             docs = self._load_image(file_bytes, metadata)
         else:
             raise UnsupportedFileError(
-                f"Định dạng không hỗ trợ. Chỉ nhận: {', '.join(SUPPORTED_EXTENSIONS)}"
+                f"Unsupported file format. Accepted formats: {', '.join(SUPPORTED_EXTENSIONS)}"
             )
 
         if not docs:
-            raise EmptyContentError("Không tìm thấy nội dung chữ nào trong file.")
+            raise EmptyContentError("No extractable text found in the file.")
         return docs
 
     def _load_md(self, file_bytes: bytes, metadata: dict) -> list[Document]:
-        """Trả markdown thô nguyên vẹn — Chunker sẽ cắt theo heading."""
+        """Return raw Markdown intact — Chunker splits by headings."""
         text = file_bytes.decode("utf-8").strip()
         if not text:
             return []
         return [Document(page_content=text, metadata={**metadata, "file_type": "md"})]
 
     def _load_txt(self, file_bytes: bytes, metadata: dict) -> list[Document]:
-        """Văn bản thuần, không có cấu trúc để khai thác."""
+        """Plain text with no structural headings to exploit."""
         text = file_bytes.decode("utf-8").strip()
         if not text:
             return []
         return [Document(page_content=text, metadata={**metadata, "file_type": "txt"})]
 
     def _load_pdf(self, file_bytes: bytes, metadata: dict) -> list[Document]:
-        """Chuyển PDF sang Markdown có cấu trúc bằng PyMuPDF4LLM (giữ bảng, layout, heading).
+        """Convert PDF to structured Markdown via PyMuPDF4LLM (preserving tables, layout, headings).
 
-        - Tài liệu text bình thường: xuất Markdown liền mạch toàn file, không đứt đoạn giữa 2 trang.
-        - Trang scan/ảnh (ít hơn 20 ký tự text): tự động render trang và chạy Tesseract OCR.
+        - Standard text PDFs: exported as continuous Markdown across pages without mid-sentence breaks.
+        - Scanned/image pages (< 20 text chars): automatically rendered and processed with Tesseract OCR.
         """
         try:
             pdf = pymupdf.open(stream=file_bytes, filetype="pdf")
         except Exception as e:
-            logger.error(f"Lỗi khi mở file PDF: {e}")
-            raise FileReadError("Không thể đọc nội dung file PDF này.")
+            logger.error(f"Error opening PDF file: {e}")
+            raise FileReadError("Unable to read the uploaded PDF file.")
 
         try:
             total_pages = len(pdf)
             if total_pages == 0:
-                raise EmptyContentError("File PDF không có trang nào.")
+                raise EmptyContentError("The PDF file contains no pages.")
 
             scanned_indices = {
                 i
@@ -92,7 +92,7 @@ class FileLoader:
                 text = pymupdf4llm.to_markdown(pdf).strip()
             else:
                 logger.info(
-                    "PDF co %d/%d trang dang scan/anh, bat fallback OCR (%s)",
+                    "PDF has %d/%d scanned/image pages; falling back to OCR (%s)",
                     len(scanned_indices),
                     total_pages,
                     self.ocr_lang,
@@ -111,7 +111,7 @@ class FileLoader:
 
         if not text:
             raise EmptyContentError(
-                "Không tìm thấy nội dung chữ nào trong file PDF (kể cả sau khi OCR)."
+                "No extractable text found in the PDF file (even after OCR)."
             )
 
         return [
@@ -126,28 +126,28 @@ class FileLoader:
         ]
 
     def _ocr_pdf_page(self, page: pymupdf.Page, page_num: int) -> str:
-        """Render một trang PDF scan thành ảnh và bóc chữ bằng Tesseract OCR."""
+        """Render a scanned PDF page to an image and extract text with Tesseract OCR."""
         try:
             pix = page.get_pixmap(dpi=_OCR_DPI)
             image = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
             return self._ocr_image(image)
         except Exception as e:
-            logger.error(f"Lỗi khi chạy OCR trang PDF {page_num}: {e}")
+            logger.error(f"Error running OCR on PDF page {page_num}: {e}")
             raise FileReadError(
-                f"Không thể nhận diện chữ (OCR) từ trang {page_num} của file PDF."
+                f"Failed to run OCR on page {page_num} of the PDF file."
             )
 
     def _ocr_image(self, image: Image.Image) -> str:
         return pytesseract.image_to_string(image, lang=self.ocr_lang).strip()
 
     def _load_image(self, file_bytes: bytes, metadata: dict) -> list[Document]:
-        """Bóc chữ từ ảnh bằng Tesseract OCR (ngôn ngữ cấu hình qua OCR_LANG)."""
+        """Extract text from an image using Tesseract OCR (language configured via OCR_LANG)."""
         try:
             image = Image.open(io.BytesIO(file_bytes))
             text = self._ocr_image(image)
         except Exception as e:
-            logger.error(f"Lỗi khi chạy OCR hình ảnh: {e}")
-            raise FileReadError("Không thể nhận diện chữ từ hình ảnh này.")
+            logger.error(f"Error running OCR on image: {e}")
+            raise FileReadError("Failed to extract text from the uploaded image.")
 
         if not text:
             return []

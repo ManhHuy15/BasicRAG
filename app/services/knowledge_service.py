@@ -14,46 +14,46 @@ logger = logging.getLogger(__name__)
 
 
 class KnowledgeService:
-    """Quản trị kho kiến thức: xem AI đã học được gì, xoá tài liệu / xoá đoạn."""
+    """Knowledge base administration: inspect indexed chunks and delete documents or chunks."""
 
     def __init__(self, repository: ChunkRepositoryInterface):
         self.repository = repository
 
     async def delete_document(self, document_id: str) -> BaseResponse[DeleteData]:
-        """Xoá toàn bộ kiến thức đến từ một tài liệu."""
+        """Delete all indexed chunks belonging to a document."""
         try:
             deleted = await self.repository.delete_by_source(document_id)
         except Exception as e:
-            logger.error(f"Loi khi xoa tai lieu '{document_id}': {e}")
+            logger.error(f"Error deleting document '{document_id}': {e}")
             raise HTTPException(status_code=500, detail=str(e))
 
         if deleted == 0:
             raise HTTPException(
                 status_code=404,
-                detail=f"Khong tim thay tai lieu '{document_id}' trong kho kien thuc.",
+                detail=f"Document '{document_id}' not found in the knowledge base.",
             )
 
         return BaseResponse[DeleteData](
-            message=f"Đã xoá tài liệu khỏi kho kiến thức ({deleted} đoạn).",
+            message=f"Deleted document from knowledge base ({deleted} chunk(s)).",
             data=DeleteData(document_id=document_id, deleted_chunks=deleted),
         )
 
     async def get_chunks(self, document_id: str) -> BaseResponse[ChunkListData]:
-        """Liệt kê chunk của một tài liệu, theo đúng thứ tự trong tài liệu."""
+        """List chunks of a document in their original document order."""
         try:
             chunks = await self.repository.get_by_source(document_id)
         except Exception as e:
-            logger.error(f"Loi khi lay chunk cua '{document_id}': {e}")
+            logger.error(f"Error fetching chunks for '{document_id}': {e}")
             raise HTTPException(status_code=500, detail=str(e))
 
         if not chunks:
             raise HTTPException(
                 status_code=404,
-                detail=f"Khong tim thay tai lieu '{document_id}' trong kho kien thuc.",
+                detail=f"Document '{document_id}' not found in the knowledge base.",
             )
 
         return BaseResponse[ChunkListData](
-            message=f"Tài liệu có {len(chunks)} đoạn.",
+            message=f"Document has {len(chunks)} chunk(s).",
             data=ChunkListData(
                 document_id=document_id,
                 total=len(chunks),
@@ -62,24 +62,25 @@ class KnowledgeService:
         )
 
     async def delete_chunk(self, chunk_id: str) -> BaseResponse[DeleteChunkData]:
-        """Xoá một đoạn không còn phù hợp.
+        """Delete a single chunk that is no longer relevant.
 
-        CẢNH BÁO cho phía UI: upload lại tài liệu sẽ TÁI TẠO đoạn này, vì vector
-        store là sản phẩm phái sinh từ file gốc. Muốn bỏ hẳn phải sửa file gốc.
+        NOTE for UI callers: re-uploading the source document will RECREATE this chunk,
+        since the vector store is derived from the source file. To remove it permanently,
+        update the source file.
         """
         try:
             deleted = await self.repository.delete_by_id(chunk_id)
         except Exception as e:
-            logger.error(f"Loi khi xoa chunk '{chunk_id}': {e}")
+            logger.error(f"Error deleting chunk '{chunk_id}': {e}")
             raise HTTPException(status_code=500, detail=str(e))
 
         if not deleted:
             raise HTTPException(
                 status_code=404,
-                detail=f"Khong tim thay chunk '{chunk_id}'.",
+                detail=f"Chunk '{chunk_id}' not found.",
             )
 
         return BaseResponse[DeleteChunkData](
-            message="Đã xoá đoạn khỏi kho kiến thức. Lưu ý: upload lại tài liệu sẽ tạo lại đoạn này.",
+            message="Chunk deleted from knowledge base. Note: re-uploading the document will recreate it.",
             data=DeleteChunkData(chunk_id=chunk_id),
         )

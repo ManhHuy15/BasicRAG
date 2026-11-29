@@ -9,11 +9,11 @@ logger = logging.getLogger(__name__)
 
 
 class IndexingService:
-    """Document → (Chunker cắt) → embed → lưu vector store.
+    """Document -> Chunker -> embed -> store in vector database.
 
-    Nạp lại cùng một document_id sẽ GHI ĐÈ: xoá sạch chunk cũ của tài liệu đó
-    trước khi thêm chunk mới. Nếu không làm vậy, upload lại lần 2 sẽ nhân đôi
-    dữ liệu — retriever kéo về toàn bản sao, lãng phí ngữ cảnh và làm câu trả lời kém đi.
+    Re-ingesting the same `document_id` OVERWRITES existing data: old chunks for that
+    document are deleted before inserting new ones, preventing duplicate chunks from
+    polluting retrieval results.
     """
 
     def __init__(
@@ -35,12 +35,12 @@ class IndexingService:
             if source:
                 deleted = await self.repository.delete_by_source(source)
                 if deleted:
-                    logger.info(f"Ghi de '{source}': da xoa {deleted} chunk cu")
+                    logger.info(f"Overwriting '{source}': deleted {deleted} existing chunk(s)")
 
             chunks = self.chunker.chunk(docs)
             await self.vector_store.aadd_documents(chunks)
-            logger.info(f"Da luu {len(chunks)} chunk vao vector store")
+            logger.info(f"Stored {len(chunks)} chunk(s) in vector store")
             return len(chunks)
         except Exception as e:
-            logger.error(f"Loi khi index documents: {e}")
+            logger.error(f"Error indexing documents: {e}")
             raise

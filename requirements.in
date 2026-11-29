@@ -1,18 +1,18 @@
-# NGUỒN cho người viết — chỉ liệt kê thư viện DÙNG TRỰC TIẾP, không ghi version.
+# HUMAN-AUTHORED SOURCE — list only DIRECT dependencies without pinned versions.
 #
-# Đây KHÔNG phải file được cài. Thứ được cài là `requirements.txt` — bản KHOÁ đầy đủ
-# (mọi thư viện, kể cả phụ thuộc gián tiếp, đều ghim đúng version).
+# This file is NOT installed directly. `requirements.txt` is the full LOCKFILE
+# (every dependency, including transitive ones, pinned to an exact version).
 #
-# Quan hệ giống hệt bên frontend, thứ bạn đã quen:
-#     requirements.in   <->  package.json        (ý muốn của người viết)
-#     requirements.txt  <->  package-lock.json   (bản khoá chính xác, máy sinh ra)
+# Same relationship as frontend package managers:
+#     requirements.in   <->  package.json        (developer intent)
+#     requirements.txt  <->  package-lock.json   (exact machine-generated lockfile)
 #
-# ── THÊM / NÂNG CẤP THƯ VIỆN ─────────────────────────────────────────────────
-#   1. Sửa file NÀY
-#   2. Sinh lại bản khoá (xem hướng dẫn ở đầu requirements.txt)
-#   3. Commit CẢ HAI file
+# ── ADDING / UPGRADING DEPENDENCIES ──────────────────────────────────────────
+#   1. Edit THIS file
+#   2. Regenerate the lockfile (see instructions at the top of requirements.txt)
+#   3. Commit BOTH files
 #
-# Sửa mỗi file này rồi build là KHÔNG có tác dụng gì — Dockerfile cài requirements.txt.
+# Editing only this file has NO effect on builds — Dockerfile installs requirements.txt.
 
 fastapi
 uvicorn
@@ -28,12 +28,12 @@ langchain-openai
 langchain-postgres
 openai
 
-# Vector store trên Postgres
+# PostgreSQL vector store
 pgvector
 psycopg[binary]
 psycopg2-binary
 
-# Đọc file
+# File loaders & OCR
 pymupdf
 pymupdf4llm
 pytesseract

@@ -4,15 +4,15 @@ from langchain_core.documents import Document
 
 
 class FileLoaderInterface(Protocol):
-    """File → List[Document]. CHỈ đọc, không cắt.
+    """File -> list[Document]. Reading only — no chunking.
 
-    Mọi quyết định CẮT thuộc về Chunker.
+    All chunking decisions belong to Chunker.
     """
 
     def load(self, filename: str, file_bytes: bytes, metadata: dict) -> list[Document]: ...
 
 
 class ChunkerInterface(Protocol):
-    """Nơi DUY NHẤT chứa mọi logic chunking (mọi *TextSplitter)."""
+    """Single source of truth for all chunking logic (all *TextSplitter usage)."""
 
     def chunk(self, docs: list[Document]) -> list[Document]: ...

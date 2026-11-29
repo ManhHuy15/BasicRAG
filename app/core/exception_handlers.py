@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 
 
 def _error(status_code: int, message: str) -> JSONResponse:
-    """Gói lỗi vào ĐÚNG vỏ BaseResponse để client chỉ phải xử lý một hình dạng."""
+    """Wrap errors in the exact BaseResponse envelope so clients only handle one shape."""
     return JSONResponse(
         status_code=status_code,
         content={"status": "error", "message": message, "data": None},
@@ -21,17 +21,17 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
 
 
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
-    # Gộp các lỗi validate thành một câu đọc được, thay vì mảng lồng nhau khó parse
+    # Flatten validation errors into a readable string instead of nested dicts
     problems = "; ".join(
         f"{'.'.join(str(p) for p in e['loc'][1:])}: {e['msg']}" for e in exc.errors()
     )
-    return _error(422, f"Dữ liệu gửi lên không hợp lệ. {problems}")
+    return _error(422, f"Invalid request payload. {problems}")
 
 
 async def unhandled_exception_handler(request: Request, exc: Exception):
-    # Không lộ chi tiết lỗi nội bộ ra ngoài — ghi log để lập trình viên tự tra
-    logger.exception("Loi khong mong doi tai %s", request.url.path)
-    return _error(500, "Đã xảy ra lỗi phía máy chủ.")
+    # Never leak internal error details to clients — log the full traceback server-side
+    logger.exception("Unexpected error at %s", request.url.path)
+    return _error(500, "Internal server error.")
 
 
 def register_exception_handlers(app: FastAPI) -> None:

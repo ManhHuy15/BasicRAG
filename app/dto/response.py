@@ -7,10 +7,10 @@ T = TypeVar("T")
 
 
 class BaseResponse(BaseModel, Generic[T]):
-    """Vỏ bọc chung cho mọi response.
+    """Standard envelope for all JSON responses.
 
-    Generic để `data` có KIỂU CỤ THỂ trong OpenAPI. Nếu để `Any`, Swagger chỉ
-    hiện `data: {}` và các client không sinh được model typed từ schema.
+    Generic so `data` has a concrete type in OpenAPI. Using `Any` would cause
+    Swagger to render `data: {}` and prevent typed client code generation.
     """
 
     status: str = "success"
@@ -19,29 +19,29 @@ class BaseResponse(BaseModel, Generic[T]):
 
 
 class TrainingData(BaseModel):
-    """Kết quả nạp kiến thức (trả về document_id và tổng số chunk đã lưu)."""
+    """Result of knowledge ingestion (document_id and total stored chunks)."""
 
     document_id: str
     chunks: int
 
 
 class DeleteData(BaseModel):
-    """Kết quả xoá tài liệu."""
+    """Result of deleting all chunks for a document."""
 
     document_id: str
     deleted_chunks: int
 
 
 class ChunkData(BaseModel):
-    """Một chunk trong vector store — dùng cho trang quản trị."""
+    """A single chunk stored in the vector store (for admin inspection)."""
 
-    id: str  # UUID của chunk trong langchain_pg_embedding
+    id: str  # Chunk UUID in langchain_pg_embedding
     content: str
     metadata: dict
 
 
 class ChunkListData(BaseModel):
-    """Danh sách chunk của một tài liệu."""
+    """List of chunks belonging to a document."""
 
     document_id: str
     total: int
@@ -49,38 +49,38 @@ class ChunkListData(BaseModel):
 
 
 class DeleteChunkData(BaseModel):
-    """Kết quả xoá một chunk lẻ."""
+    """Result of deleting a single chunk."""
 
     chunk_id: str
 
 
 class HealthData(BaseModel):
-    """Thông tin service cho endpoint health check."""
+    """Service metadata returned by the health check endpoint."""
 
     service: str
     version: str
 
 
 class SummarizeData(BaseModel):
-    """Kết quả tóm tắt lịch sử hội thoại (dùng cho Rolling Summary ở backend)."""
+    """Conversation summary result (used by the backend for Rolling Summary)."""
 
     summary: str
 
 
 class StreamEventType(str, Enum):
-    TOKEN = "token"  # một mẩu chữ tiếp theo
-    DONE = "done"  # đã trả lời xong
-    ERROR = "error"  # lỗi giữa chừng
+    TOKEN = "token"  # Next text delta
+    DONE = "done"  # Answer completed
+    ERROR = "error"  # Mid-stream error
 
 
 class StreamEvent(BaseModel):
-    """Một sự kiện trong luồng SSE của /ask-stream.
+    """A single event in the /ask-stream SSE stream.
 
-    Streaming KHÔNG dùng được vỏ BaseResponse: vỏ đó là một khối JSON hoàn chỉnh,
-    chỉ đóng lại được khi đã có toàn bộ câu trả lời — ép vào thì mất hẳn streaming.
-    Nên nó có hợp đồng riêng: mỗi mẩu là một sự kiện có `type`.
+    Streaming cannot use the BaseResponse envelope because a single JSON object
+    can only close after the entire answer finishes. Each SSE frame instead
+    carries a typed StreamEvent payload.
     """
 
     type: StreamEventType
-    content: str | None = None  # chỉ có khi type = token
-    message: str | None = None  # chỉ có khi type = error
+    content: str | None = None  # Present when type = token
+    message: str | None = None  # Present when type = error

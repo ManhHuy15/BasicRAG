@@ -13,8 +13,8 @@ from interfaces import ChatServiceInterface
 
 logger = logging.getLogger(__name__)
 
-# dependencies ở cấp ROUTER: áp cho MỌI endpoint bên trong, không cái nào lọt lưới
-# vì lỡ quên gắn. Thêm endpoint mới là tự động được bảo vệ.
+# Router-level dependencies apply to EVERY endpoint in this router so new endpoints
+# are automatically protected without risk of forgetting to attach auth.
 router = APIRouter(
     prefix="/api/chat",
     tags=["Chat"],
@@ -33,7 +33,7 @@ async def _stream_events(
             yield format_sse(StreamEvent(type=StreamEventType.TOKEN, content=token))
         yield format_sse(StreamEvent(type=StreamEventType.DONE))
     except Exception:
-        logger.exception("Loi giua chung khi stream cau tra loi")
+        logger.exception("Error while streaming answer")
         yield format_sse(
             StreamEvent(
                 type=StreamEventType.ERROR,
@@ -47,32 +47,32 @@ async def ask_stream(
     request: ChatRequest,
     chat_service: ChatServiceInterface = Depends(get_chat_service),
 ):
-    """Trả lời câu hỏi theo kiểu streaming (Server-Sent Events).
+    """Stream an answer using Server-Sent Events (SSE).
 
-    Mỗi dòng là một sự kiện JSON:
+    Each frame is a JSON event:
 
-        data: {"type":"token","content":"Mạng"}
-        data: {"type":"token","content":" lưới"}
+        data: {"type":"token","content":"Hello"}
+        data: {"type":"token","content":" world"}
         data: {"type":"done"}
 
-    Nếu lỗi giữa chừng:
+    On mid-stream error:
 
         data: {"type":"error","message":"..."}
 
-    Client PHẢI đọc `type` để biết đã xong hay đã lỗi — đừng cho rằng
-    hết dữ liệu nghĩa là trả lời xong.
+    Clients MUST inspect `type` to determine completion vs. failure — do not
+    assume EOF means success.
 
-    Quản lý ngữ cảnh theo cơ chế Hybrid:
-    - `summary` (tuỳ chọn): bản tóm tắt các lượt hội thoại cũ hơn do backend lưu.
-    - `history` (tuỳ chọn, thứ tự CŨ -> MỚI): các lượt gần nhất; tự động cắt theo
-      `MAX_HISTORY_MESSAGES` và `MAX_HISTORY_CHARS` để không tràn context window.
+    Hybrid context window management:
+    - `summary` (optional): rolling summary of older turns persisted by the backend.
+    - `history` (optional, oldest -> newest): recent turns, automatically trimmed
+      against `MAX_HISTORY_MESSAGES` and `MAX_HISTORY_CHARS`.
     """
     return StreamingResponse(
         _stream_events(chat_service, request.question, request.history, request.summary),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
-            "X-Accel-Buffering": "no",  # chặn nginx buffer làm mất hiệu ứng streaming
+            "X-Accel-Buffering": "no",  # Disable nginx buffering to preserve real-time streaming
         },
     )
 
@@ -82,11 +82,11 @@ async def summarize_history(
     request: SummarizeRequest,
     chat_service: ChatServiceInterface = Depends(get_chat_service),
 ):
-    """Tóm tắt / cập nhật bản tóm tắt hội thoại (Rolling Summary).
+    """Create or update a rolling conversation summary.
 
-    Backend chính nên gọi endpoint này bất đồng bộ (background job) sau mỗi N lượt
-    để gộp các tin nhắn cũ vào `existing_summary`, lưu lại rồi truyền vào trường `summary`
-    của `/api/chat/ask-stream`.
+    The main backend should call this asynchronously (background job) every N turns
+    to fold older messages into `existing_summary`, persist the result, and pass it
+    as `summary` on subsequent `/api/chat/ask-stream` calls.
     """
     return await chat_service.summarize_history(
         messages=request.messages,

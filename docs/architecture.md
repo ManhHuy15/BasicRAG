@@ -1,10 +1,10 @@
-# Kiến trúc hệ thống — Common RAG AI Service
+# System Architecture — Common RAG AI Service
 
-Tài liệu mô tả kiến trúc tổng thể, luồng xử lý dữ liệu và cấu trúc mã nguồn của **Common RAG AI Service**.
+This document describes the overall architecture, data processing pipelines, deployment model, and source layout of **Common RAG AI Service**.
 
 ---
 
-## 1. Kiến trúc tổng thể
+## 1. High-Level Architecture
 
 ```mermaid
 flowchart TB
@@ -42,128 +42,130 @@ flowchart TB
         S3 --> C3
     end
 
-    subgraph Infra["Hạ tầng & AI Providers (cấu hình qua .env)"]
+    subgraph Infra["Infrastructure & AI Providers (configured via .env)"]
         DB[("PostgreSQL + pgvector")]
         EMB["Embedding API (OpenAI-compatible)"]
         LLM["LLM API (OpenAI-compatible)"]
     end
 
     C3 <-->|"SQL / Delete / List"| DB
-    S2 -->|"Tạo vector"| EMB
-    S2 -->|"Lưu chunks + vectors"| DB
-    S4 -->|"1. Query Rewrite (REWRITE_MODEL)"| LLM
+    S2 -->|"Create embeddings"| EMB
+    S2 -->|"Store chunks + vectors"| DB
+    S4 -->|"1. Query Rewrite / Summarize (REWRITE_MODEL)"| LLM
     S4 -->|"2. Vector Search (Top-K)"| DB
     S4 -->|"3. Generate Stream (LLM_MODEL)"| LLM
     S4 -.->|"SSE (text/event-stream)"| Client
 ```
 
-### Phân lớp thành phần
+### Layer Responsibilities
 
-| Lớp | Thành phần | Trách nhiệm chính |
+| Layer | Components | Responsibilities |
 | --- | --- | --- |
-| **API & Security** | `api/*`, `core/security.py`, `dto/*` | Định nghĩa endpoint FastAPI, xác thực `X-API-Key` ở cấp router, validate request/response bằng Pydantic v2, chuẩn hoá lỗi về `BaseResponse`. |
-| **Service Layer** | `TrainingService`, `IndexingService`, `KnowledgeService`, `ChatService` | Điều phối nghiệp vụ nạp tài liệu, ghi đè vector, quản trị chunk và sinh câu trả lời RAG streaming. |
-| **Core Components** | `FileLoader`, `Chunker`, `ChunkRepository` | Trích xuất văn bản đa định dạng (kèm OCR), chia nhỏ tài liệu giữ ngữ cảnh, và truy vấn trực tiếp bảng `langchain_pg_embedding`. |
-| **Dependency Injection** | `dependencies.py`, `interfaces/*` | Khởi tạo singleton/per-request cho DB Engine, `PGVector`, `ChatOpenAI`, `OpenAIEmbeddings` và tiêm qua Protocol interfaces. |
+| **API & Security** | `api/*`, `core/security.py`, `dto/*` | FastAPI endpoints, router-level `X-API-Key` authentication, Pydantic v2 validation, and unified `BaseResponse` error handling. |
+| **Service Layer** | `TrainingService`, `IndexingService`, `KnowledgeService`, `ChatService` | Orchestrates document ingestion, idempotent vector indexing, knowledge administration, streaming RAG Q&A, and conversation summarization. |
+| **Core Components** | `FileLoader`, `Chunker`, `ChunkRepository` | Multi-format text extraction (with OCR fallback), 3-stage context-aware chunking, and direct async SQL queries on `langchain_pg_embedding`. |
+| **Dependency Injection** | `dependencies.py`, `interfaces/*` | Manages singleton/per-request instances of DB Engine, `PGVector`, `ChatOpenAI`, `OpenAIEmbeddings`, and wires services via Protocol interfaces. |
 
 ---
 
-## 2. Luồng xử lý chi tiết
+## 2. Detailed Processing Pipelines
 
-### 2.1. Luồng nạp kiến thức (Ingestion Pipeline)
+### 2.1. Knowledge Ingestion Pipeline
 
 ```mermaid
 flowchart LR
     F["Upload File + document_id"] --> L{"FileLoader"}
-    L -->|".txt / .md"| T1["Đọc văn bản trực tiếp"]
-    L -->|".pdf"| T2["PyMuPDF4LLM → Markdown (fallback OCR trang scan)"]
+    L -->|".txt / .md"| T1["Decode plain text directly"]
+    L -->|".pdf"| T2["PyMuPDF4LLM → Markdown (OCR fallback for scanned pages)"]
     L -->|".png / .jpg"| T3["Tesseract OCR (OCR_LANG)"]
 
-    T1 & T2 & T3 --> CH1["Chunker B1: Tách Heading H1-H4"]
-    CH1 --> CH2["Chunker B2: Cắt theo CHUNK_SIZE / OVERLAP"]
-    CH2 --> CH3["Chunker B3: Gắn prefix [file > heading]"]
-    CH3 --> DEL["IndexingService: Xoá chunk cũ cùng document_id"]
-    DEL --> EMB["Embedding Model → Vector"]
+    T1 & T2 & T3 --> CH1["Chunker S1: Split by Headings H1-H4"]
+    CH1 --> CH2["Chunker S2: Split by CHUNK_SIZE / OVERLAP"]
+    CH2 --> CH3["Chunker S3: Prepend [file > heading] prefix"]
+    CH3 --> DEL["IndexingService: Delete existing chunks for document_id"]
+    DEL --> EMB["Embedding Model → Vectors"]
     EMB --> PG[("PGVector (PostgreSQL)")]
 ```
 
-**Chi tiết từng bước:**
+**Step-by-step breakdown:**
 
-1. **Đọc & chuẩn hoá tài liệu (`FileLoader`)**:
-   - `.txt`, `.md`: giải mã UTF-8 trực tiếp.
-   - `.pdf`: mở bằng `pymupdf`, kiểm tra từng trang:
-     - Nếu toàn bộ là PDF số (text layer đầy đủ): chuyển liền mạch sang Markdown bằng `pymupdf4llm.to_markdown` (giữ heading, bảng biểu, danh sách).
-     - Nếu có trang scan/ảnh (ít hơn 20 ký tự text): tự động render trang đó ở 200 DPI và chạy **Tesseract OCR** (`OCR_LANG`), ghép liền mạch với các trang text khác.
-   - `.png`, `.jpg`, `.jpeg`: nhận diện văn bản trực tiếp bằng Tesseract OCR.
-2. **Chia nhỏ 3 giai đoạn (`Chunker`)**:
-   - **Giai đoạn 1 (Structure Split)**: dùng `MarkdownHeaderTextSplitter` tách theo `#`, `##`, `###`, `####` cho cả `.md` và `.pdf` đã chuyển Markdown (`pdf_md`).
-   - **Giai đoạn 2 (Size Split)**: dùng `RecursiveCharacterTextSplitter` với thứ tự ưu tiên `["\n\n", "\n", ". ", "? ", "! ", " ", ""]` theo `CHUNK_SIZE` và `CHUNK_OVERLAP`.
-   - **Giai đoạn 3 (Context Prefix)**: gắn tiền tố `[tên file > h1 > h2 > ...]` vào đầu nội dung mỗi chunk và đánh `chunk_index` tuần tự để bảo toàn thứ tự gốc.
-3. **Đánh chỉ mục Idempotent (`IndexingService`)**:
-   - Xoá toàn bộ chunk cũ có cùng `document_id` trong `PGVector` trước khi ghi mới, đảm bảo upload lại cùng tài liệu không gây trùng lặp dữ liệu.
+1. **Extraction & Normalization (`FileLoader`)**:
+   - `.txt`, `.md`: decoded directly as UTF-8 text.
+   - `.pdf`: opened via `pymupdf` and inspected page by page:
+     - Fully digital PDFs (sufficient text layer on every page) are converted continuously to Markdown with `pymupdf4llm.to_markdown` (preserving headings, tables, and lists).
+     - Any scanned/image page (fewer than 20 text characters) is automatically rasterized at 200 DPI and processed via **Tesseract OCR** (`OCR_LANG`), then stitched seamlessly with digital pages.
+   - `.png`, `.jpg`, `.jpeg`: extracted directly via Tesseract OCR.
+2. **3-Stage Chunking (`Chunker`)**:
+   - **Stage 1 (Structure Split)**: splits Markdown content by `#`, `##`, `###`, `####` using `MarkdownHeaderTextSplitter` (applied to both `.md` and Markdown-converted `.pdf` files).
+   - **Stage 2 (Size Split)**: splits oversized sections using `RecursiveCharacterTextSplitter` with sentence-friendly separators `["\n\n", "\n", ". ", "? ", "! ", " ", ""]` respecting `CHUNK_SIZE` and `CHUNK_OVERLAP`.
+   - **Stage 3 (Context Prefix)**: prepends `[filename > h1 > h2 > ...]` to each chunk and assigns sequential `chunk_index` metadata to preserve original reading order.
+3. **Idempotent Indexing (`IndexingService`)**:
+   - Deletes all existing chunks matching `document_id` in `PGVector` before writing new ones, ensuring re-uploads cleanly replace outdated content without duplication.
 
 ---
 
-### 2.2. Luồng hỏi đáp RAG (Chat Pipeline)
+### 2.2. RAG Chat Pipeline
 
 ```mermaid
 flowchart LR
     Q["Question + Summary + History"] --> MEM["Hybrid Memory (Summary + Sliding Window / Budget)"]
     MEM --> RW{"ENABLE_QUERY_REWRITE?"}
-    RW -->|"true + có memory"| RWM["REWRITE_MODEL viết lại câu hỏi độc lập"]
-    RW -->|"false / không memory"| Q0["Giữ nguyên câu hỏi"]
+    RW -->|"true + has memory"| RWM["REWRITE_MODEL rewrites into standalone query"]
+    RW -->|"false / no memory"| Q0["Keep original question"]
 
-    RWM & Q0 --> EMB["Embedding câu hỏi"]
-    EMB --> RET[("PGVector Retriever (Top-K, trần MAX_CONTEXT_CHARS)")]
-    RET --> PRM["Ghép Prompt: System + Context + Hybrid Memory + Question"]
+    RWM & Q0 --> EMB["Embed search query"]
+    EMB --> RET[("PGVector Retriever (Top-K, capped by MAX_CONTEXT_CHARS)")]
+    RET --> PRM["Build Prompt: System + Context + Hybrid Memory + Question"]
     PRM --> LLM["LLM_MODEL Streaming"]
     LLM --> SSE["SSE Stream: token / done / error"]
 ```
 
-**Chi tiết từng bước:**
+**Step-by-step breakdown:**
 
-1. **Quản lý Context Window theo cơ chế Hybrid**:
-   - **Rolling Summary**: nhận `summary` (tuỳ chọn) do backend chính lưu và cập nhật bất đồng bộ qua `POST /api/chat/summarize` (dùng `REWRITE_MODEL` nhẹ/rẻ), cắt an toàn trong `MAX_SUMMARY_CHARS`.
-   - **Sliding Window + Char Budget**: cắt `history` chỉ giữ tối đa `MAX_HISTORY_MESSAGES` tin nhắn gần nhất và không vượt quá `MAX_HISTORY_CHARS` ký tự (duyệt từ tin mới nhất lùi về cũ).
-2. **Query Rewrite (tuỳ chọn)**: khi `ENABLE_QUERY_REWRITE=true` và có `history` hoặc `summary`, `REWRITE_MODEL` viết lại câu hỏi nối tiếp thành câu hỏi độc lập để truy vấn vector chính xác hơn.
-3. **Vector Retrieval**: biến câu hỏi thành vector bằng `EMBEDDING_MODEL`, truy vấn `RETRIEVER_K` chunk gần nhất trong `COLLECTION_NAME` trên `pgvector` và chặn trần bằng `MAX_CONTEXT_CHARS`.
-4. **Prompt & Streaming**: ghép `SYSTEM_PROMPT` (hoặc `DEFAULT_SYSTEM_PROMPT` trong `app/core/const.py`), ngữ cảnh các chunk truy hồi được, Hybrid Memory và câu hỏi hiện tại, rồi gọi `LLM_MODEL` phát từng token qua **Server-Sent Events (SSE)**.
+1. **Hybrid Context Window Management**:
+   - **Rolling Summary**: accepts an optional `summary` maintained by the calling backend via async background calls to `POST /api/chat/summarize` (powered by the lightweight `REWRITE_MODEL`), bounded by `MAX_SUMMARY_CHARS`.
+   - **Sliding Window + Char Budget**: trims `history` to at most `MAX_HISTORY_MESSAGES` most recent messages and `MAX_HISTORY_CHARS` total characters (iterating from newest to oldest).
+2. **Query Rewriting (optional)**: when `ENABLE_QUERY_REWRITE=true` and `history` or `summary` is present, `REWRITE_MODEL` resolves pronouns and follow-up references into a standalone search query.
+3. **Vector Retrieval**: embeds the search query with `EMBEDDING_MODEL`, fetches the top `RETRIEVER_K` chunks from `COLLECTION_NAME` in `pgvector`, and caps the combined context at `MAX_CONTEXT_CHARS`.
+4. **Prompt & Streaming**: combines `SYSTEM_PROMPT` (or `DEFAULT_SYSTEM_PROMPT` in `app/core/const.py`), retrieved context, Hybrid Memory, and the original user question, then streams tokens from `LLM_MODEL` over **Server-Sent Events (SSE)**.
 
 ---
 
-## 3. Mô hình triển khai & AI Providers
+## 3. Deployment Model & AI Providers
 
-- **Một instance riêng cho mỗi dự án**: dùng chung codebase, tách biệt hoàn toàn cấu hình qua `.env` (`DATABASE_URL`, `COLLECTION_NAME`, `SYSTEM_PROMPT`, `SERVICE_API_KEY`, `CORS_ORIGINS`, ...).
-- **Tách độc lập LLM và Embedding**:
+- **Dedicated instance per project**: projects share the same codebase and isolate configuration purely via `.env` (`DATABASE_URL`, `COLLECTION_NAME`, `SYSTEM_PROMPT`, `SERVICE_API_KEY`, `CORS_ORIGINS`, etc.).
+- **Decoupled LLM and Embedding providers**:
   - `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` / `REWRITE_MODEL`
-  - `EMBEDDING_API_KEY` / `EMBEDDING_BASE_URL` / `EMBEDDING_MODEL` (nếu để trống key/URL sẽ tự động kế thừa từ `LLM_*`).
-  - Hỗ trợ mọi provider chuẩn OpenAI-compatible (OpenAI, Cloudflare Workers AI, Google Gemini, OpenRouter, LiteLLM, Ollama, vLLM...).
-- **Embedding Dimension**: phụ thuộc vào `EMBEDDING_MODEL` (mặc định `text-embedding-3-small` = 1536 chiều). Khi đổi sang model có số chiều khác, cần sử dụng `COLLECTION_NAME` hoặc database mới và nạp lại tài liệu.
+  - `EMBEDDING_API_KEY` / `EMBEDDING_BASE_URL` / `EMBEDDING_MODEL` (falls back to `LLM_*` when omitted).
+  - Compatible with any OpenAI-compatible API (OpenAI, Cloudflare Workers AI, Google Gemini, OpenRouter, LiteLLM, Ollama, vLLM, etc.).
+- **Embedding dimensions**: determined by `EMBEDDING_MODEL` (default `text-embedding-3-small` = 1536 dimensions). Switching to a model with a different dimension requires a new `COLLECTION_NAME` or database and re-indexing all documents.
 
 ---
 
-## 4. Cấu trúc mã nguồn
+## 4. Source Layout
 
 ```text
 .
 ├── app/
 │   ├── api/                    # FastAPI routers (chat, training, knowledge)
-│   ├── chunking/               # Logic cắt tài liệu 3 giai đoạn (Chunker)
+│   ├── chunking/               # 3-stage document chunking (Chunker)
 │   ├── core/                   # config, const (prompts), db, security, sse, exceptions
 │   ├── dto/                    # Request / Response schemas (Pydantic)
-│   ├── interfaces/             # Protocol interfaces cho các service/component/repository
-│   ├── loaders/                # Đọc file TXT, MD, PDF (PyMuPDF4LLM + OCR), ảnh OCR
-│   ├── repositories/           # Truy vấn bảng vector LangChain (ChunkRepository)
-│   ├── services/               # Nghiệp vụ: chat, training, indexing, knowledge
+│   ├── interfaces/             # Protocol interfaces for services, components, repositories
+│   ├── loaders/                # Multi-format file loader (TXT, MD, PDF/OCR, images)
+│   ├── repositories/           # Direct async SQL queries on LangChain vector tables
+│   ├── services/               # Business logic: chat, training, indexing, knowledge
 │   ├── dependencies.py         # Dependency Injection (DB engine, PGVector, LLM, services)
-│   └── main.py                 # Entrypoint FastAPI, lifespan, CORS, exception handlers
+│   └── main.py                 # FastAPI entrypoint, lifespan, CORS, exception handlers
 ├── docs/
-│   ├── architecture.md         # Tài liệu kiến trúc & luồng xử lý
-│   └── api.md                  # Tài liệu chi tiết API
-├── .env.example                # File biến môi trường mẫu
-├── Dockerfile                  # Đóng gói container production (non-root user)
-├── rag.bat                     # Script start/stop nhanh trên Windows
-├── requirements.in             # Danh sách thư viện trực tiếp
-├── requirements.txt            # Bản khoá (lockfile) toàn bộ thư viện
-└── setup_db.sql                # Script khởi tạo database & extension pgvector
+│   ├── architecture.md         # System architecture & processing pipelines
+│   └── api.md                  # Detailed API reference
+├── .dockerignore               # Docker build context exclusions
+├── .env.example                # Sample environment configuration
+├── .gitignore                  # Git exclusions
+├── Dockerfile                  # Multi-stage production container (non-root user)
+├── rag.bat                     # Windows start/stop helper script
+├── requirements.in             # Direct dependencies
+├── requirements.txt            # Pinned dependency lockfile
+└── setup_db.sql                # PostgreSQL + pgvector initialization script
 ```

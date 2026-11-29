@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ==============================================================================
-# Stage 1: Builder — cài thư viện vào virtualenv riêng để tận dụng BuildKit cache
+# Stage 1: Builder — install dependencies into an isolated virtualenv with BuildKit cache
 # ==============================================================================
 FROM python:3.11-slim AS builder
 
@@ -15,26 +15,26 @@ ENV PATH="/opt/venv/bin:$PATH"
 WORKDIR /build
 COPY requirements.txt .
 
-# Dùng BuildKit cache mount cho pip để rebuild cực nhanh khi cập nhật requirements.txt
+# Use BuildKit cache mount for pip to speed up rebuilds when requirements.txt changes
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install --upgrade pip && \
     pip install -r requirements.txt
 
 # ==============================================================================
-# Stage 2: Runtime — image nhẹ, chỉ chứa Python runtime + Tesseract + app code
+# Stage 2: Runtime — slim image containing only Python runtime, Tesseract, and app code
 # ==============================================================================
 FROM python:3.11-slim AS runtime
 
-# Tuỳ biến gói ngôn ngữ Tesseract khi build nếu dự án cần thêm ngôn ngữ khác:
+# Customize Tesseract language packs at build time if additional languages are needed:
 #   docker build --build-arg TESSERACT_LANGS="tesseract-ocr-vie tesseract-ocr-jpn" .
-# (tesseract-ocr đã bao gồm sẵn tiếng Anh `eng`)
+# (tesseract-ocr already includes English `eng` by default)
 ARG TESSERACT_LANGS="tesseract-ocr-vie"
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH"
 
-# Chỉ cài binary tesseract + gói ngôn ngữ cần thiết (dùng cache mount cho apt)
+# Install only the tesseract binary and requested language packs (using apt cache mounts)
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt-get update && \
@@ -43,10 +43,10 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         ${TESSERACT_LANGS} && \
     rm -rf /var/lib/apt/lists/*
 
-# Tạo user không có quyền root trước khi COPY để tránh tốn thêm layer từ `chown -R`
+# Create non-root user before COPY to avoid an extra layer from `chown -R`
 RUN useradd --create-home --uid 1001 --shell /usr/sbin/nologin appuser
 
-# Copy toàn bộ virtualenv đã cài sẵn từ stage builder
+# Copy pre-installed virtualenv from builder stage
 COPY --from=builder /opt/venv /opt/venv
 
 WORKDIR /code
@@ -54,15 +54,15 @@ COPY --chown=appuser:appuser ./app /code/app
 
 USER appuser
 
-# WORKDIR phải là /code/app vì code dùng import trần (`from core.db import ...`)
+# WORKDIR must be /code/app because the codebase uses bare imports (`from core.db import ...`)
 WORKDIR /code/app
 
 EXPOSE 8000
 
-# Healthcheck dùng stdlib Python (không cần cài thêm curl vào image slim)
+# Healthcheck using Python stdlib (no need to install curl in the slim image)
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=3)" || exit 1
 
-# Dùng exec-form để SIGTERM đi thẳng tới uvicorn (graceful shutdown, đóng DB pool sạch).
-# Có thể truyền biến môi trường WEB_CONCURRENCY=<n> lúc chạy để bật nhiều worker.
+# Exec-form CMD so SIGTERM reaches uvicorn directly (graceful shutdown & clean DB pool disposal).
+# Set WEB_CONCURRENCY=<n> at runtime to spawn multiple worker processes.
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]

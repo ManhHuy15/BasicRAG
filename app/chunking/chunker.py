@@ -12,12 +12,10 @@ logger = logging.getLogger(__name__)
 
 
 class Chunker:
-    """
-    Ba giai đoạn:
-      1. Structure-based — cắt theo cấu trúc nội tại (heading markdown).
-      2. Recursive       — lưới an toàn theo kích thước, áp dụng cho MỌI loại file.
-      3. Contextual      — gắn ngữ cảnh (tên file + heading) vào đầu mỗi chunk.
-
+    """Three-stage chunking pipeline:
+      1. Structure-based — split by intrinsic document structure (Markdown headings).
+      2. Recursive       — size-based safety net applied to ALL file types.
+      3. Contextual      — prepend context (file name + heading hierarchy) to each chunk.
     """
 
     def __init__(self, settings: Settings):
@@ -28,7 +26,7 @@ class Chunker:
                 ("###", "h3"),
                 ("####", "h4"),
             ],
-            strip_headers=False,  # giữ heading trong nội dung để chunk có ngữ cảnh
+            strip_headers=False,  # Keep headings inside content so chunks retain context
         )
         self.recursive_splitter = RecursiveCharacterTextSplitter(
             chunk_size=settings.CHUNK_SIZE,
@@ -39,23 +37,22 @@ class Chunker:
 
     def chunk(self, docs: list[Document]) -> list[Document]:
         structured = self._split_by_structure(docs)
-        # split_documents (khác split_text) giữ nguyên metadata của từng chunk
+        # split_documents (unlike split_text) preserves each chunk's metadata
         chunks = self.recursive_splitter.split_documents(structured)
 
         for i, c in enumerate(chunks):
-            # id của chunk trong DB là UUID ngẫu nhiên -> không có thứ tự tự nhiên.
-            # Không có chunk_index thì trang admin sẽ hiện chunk lộn xộn, không lần
-            # được đâu là đầu đâu là cuối tài liệu.
+            # Chunk IDs in the DB are random UUIDs with no natural ordering.
+            # Storing chunk_index lets the admin UI display chunks in document order.
             c.metadata["chunk_index"] = i
             self._add_context_prefix(c)
 
-        logger.info(f"Chunking: {len(docs)} document → {len(chunks)} chunk")
+        logger.info(f"Chunking: {len(docs)} document(s) -> {len(chunks)} chunk(s)")
         return chunks
 
     def _split_by_structure(self, docs: list[Document]) -> list[Document]:
-        """Giai đoạn 1: tách theo heading Markdown (áp dụng cho cả .md và PDF đã chuyển sang Markdown).
+        """Stage 1: Split by Markdown headings (applies to .md and PDF-to-Markdown).
 
-        Các loại không có cấu trúc heading (.txt, ảnh OCR) giữ nguyên để qua giai đoạn 2.
+        Unstructured formats (.txt, OCR images) pass through untouched to Stage 2.
         """
         result = []
         for doc in docs:
@@ -78,10 +75,10 @@ class Chunker:
 
     @staticmethod
     def _add_context_prefix(doc: Document) -> None:
-        """Giai đoạn 3: chunk bị tách ra sẽ mất ngữ cảnh.
+        """Stage 3: Prepend document and heading hierarchy to preserve context.
 
-        Một đoạn nhỏ đứng tách rời dễ bị thiếu ngữ cảnh chủ đề. Prefix tên file
-        và heading giúp vector mang cả ngữ cảnh tổng quan lẫn chi tiết.
+        Isolated chunks can lose their high-level topic; prefixing the file name
+        and headings ensures embeddings capture both global and local context.
         """
         parts = [
             doc.metadata.get("file_name", ""),

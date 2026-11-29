@@ -7,14 +7,14 @@ logger = logging.getLogger(__name__)
 
 
 async def init_database(engine: AsyncEngine) -> None:
-    """Chuẩn bị database lúc app khởi động.
+    """Prepare the database on application startup.
 
-    Chỉ bật extension pgvector — an toàn để chạy mỗi lần khởi động vì idempotent.
+    Enables the pgvector extension only — safe to run on every startup because it is idempotent.
 
-    Lưu ý: KHÔNG tạo database ở đây. App muốn chạy thì phải kết nối được vào
-    database trước đã, nên việc tạo database là bước provisioning (làm 1 lần
-    bằng tay hoặc docker-compose), không phải việc của app.
+    Note: Do NOT create the database here. The application must already be able to connect
+    to the target database, so database creation belongs to one-time provisioning
+    (manual SQL or docker-compose), not application startup.
     """
     async with engine.begin() as conn:
         await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-    logger.info("Extension pgvector da san sang")
+    logger.info("pgvector extension is ready")

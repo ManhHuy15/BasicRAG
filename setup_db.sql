@@ -1,16 +1,16 @@
 -- ============================================================
--- Setup database cho RAG Service — CHẠY MỘT LẦN
+-- Database setup for RAG Service — RUN ONCE
 --
--- LƯU Ý: file này gồm 2 PHẦN chạy trên 2 KẾT NỐI KHÁC NHAU.
--- Không thể chạy cả file một lượt, vì extension phải được tạo
--- khi đã kết nối VÀO database mới (extension là theo từng database).
+-- NOTE: This script has 2 PARTS executed on 2 DIFFERENT CONNECTIONS.
+-- It cannot be run as a single batch because extensions must be
+-- created while connected TO the target database (extensions are per-DB).
 -- ============================================================
 
 
--- Phần 1: chạy khi kết nối vào database mặc định (postgres)
+-- Part 1: Run while connected to the default database (postgres)
 CREATE DATABASE rag_db;
 
--- Phần 2: kết nối VÀO database vừa tạo (rag_db) rồi chạy tiếp:
+-- Part 2: Connect TO the newly created database (rag_db) and run:
 CREATE EXTENSION IF NOT EXISTS vector;
 
 

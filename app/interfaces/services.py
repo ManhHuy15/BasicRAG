@@ -14,13 +14,13 @@ from dto.response import (
 
 
 class IndexingServiceInterface(Protocol):
-    """NẠP dữ liệu vào vector store: Document → chunk → embed → lưu."""
+    """Ingest documents into the vector store: Document -> chunk -> embed -> store."""
 
     async def index_documents(self, docs: list[Document]) -> int: ...
 
 
 class ChatServiceInterface(Protocol):
-    """Trả lời câu hỏi dựa trên kho kiến thức."""
+    """Answer user questions grounded in the knowledge base."""
 
     def answer_stream(
         self,
@@ -37,7 +37,7 @@ class ChatServiceInterface(Protocol):
 
 
 class TrainingServiceInterface(Protocol):
-    """NẠP kiến thức từ file. Chỉ một việc."""
+    """Ingest knowledge from uploaded files (single responsibility)."""
 
     async def train_from_file(
         self, file_request: TrainFileRequest
@@ -45,7 +45,7 @@ class TrainingServiceInterface(Protocol):
 
 
 class KnowledgeServiceInterface(Protocol):
-    """QUẢN TRỊ kho kiến thức — xem AI học được gì, xoá tài liệu / xoá đoạn."""
+    """Manage the knowledge base — inspect chunks, delete documents, or delete individual chunks."""
 
     async def delete_document(self, document_id: str) -> BaseResponse[DeleteData]: ...
 

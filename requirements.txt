@@ -1,19 +1,17 @@
 # ╔══════════════════════════════════════════════════════════════════════════╗
-# ║  BẢN KHOÁ — MÁY SINH RA. ĐỪNG SỬA TAY.                                   ║
-# ║  Muốn thêm/nâng thư viện: sửa requirements.in rồi sinh lại file này.      ║
+# ║  LOCKFILE — MACHINE-GENERATED. DO NOT EDIT BY HAND.                      ║
+# ║  To add/upgrade packages: edit requirements.in and regenerate this file. ║
 # ╚══════════════════════════════════════════════════════════════════════════╝
 #
-# VÌ SAO GHIM HẾT, KỂ CẢ PHỤ THUỘC GIÁN TIẾP:
-#   Trước đây file này chỉ ghi tên, không ghi version -> mỗi lần build kéo bản MỚI NHẤT.
-#   Đã đo thật: cùng một file, hai lần build cách nhau vài ngày ra 5 thư viện khác version
-#   (fastapi, uvicorn, langchain, langchain-openai, openai). Nghĩa là:
-#     · Build hôm nay chạy, build tuần sau hỏng — mà KHÔNG đổi một dòng code nào.
-#     · Lỗi trên server không tái hiện được ở máy dev (hai bên khác version).
-#   Và nguy hiểm nhất là thư viện GIÁN TIẾP: bạn ghim `langchain` nhưng `langchain-core`
-#   vẫn tự nhảy version -> vẫn vỡ. Nên phải ghim TẤT CẢ.
+# WHY PIN EVERYTHING (INCLUDING TRANSITIVE DEPENDENCIES):
+#   Unpinned requirements pull the LATEST versions on every build, causing:
+#     · Builds that work today to break next week without any code changes.
+#     · Production bugs that cannot be reproduced locally due to version drift.
+#   Transitive dependencies matter too: pinning `langchain` alone still lets
+#   `langchain-core` drift and break compatibility. Pin EVERYTHING.
 #
-# SINH LẠI BẢN KHOÁ (chạy trong Docker để lấy đúng bản Linux của production —
-# KHÔNG dùng venv trên Windows, nó lẫn thư viện riêng của Windows):
+# HOW TO REGENERATE (run inside Docker to match production Linux wheels —
+# do NOT freeze from a Windows venv, as it includes Windows-only packages):
 #
 #   docker build -t rag-lock -f - . <<'DOCKERFILE'
 #   FROM python:3.11-slim
@@ -21,11 +19,11 @@
 #   RUN pip install --no-cache-dir -r requirements.in
 #   DOCKERFILE
 #   docker run --rm rag-lock pip freeze > requirements.lock.tmp
-#   # rồi chép nội dung requirements.lock.tmp vào đây (giữ lại phần chú thích này)
+#   # Then copy requirements.lock.tmp below this header comment.
 #
-# Sau khi sinh lại: BẮT BUỘC chạy thử thật (hỏi chatbot một câu) rồi mới commit.
+# After regenerating: smoke-test the service end-to-end before committing.
 #
-# Sinh lúc: 2026-07 · Python 3.11-slim (Debian 12)
+# Generated: 2026-07 · Python 3.11-slim (Debian 12)
 
 aiohappyeyeballs==2.7.1
 aiohttp==3.14.1

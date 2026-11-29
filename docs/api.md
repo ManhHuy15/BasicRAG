@@ -1,62 +1,62 @@
-# Tài liệu API — Common RAG AI Service
+# API Reference — Common RAG AI Service
 
-Tài liệu đặc tả các endpoint HTTP/SSE của **Common RAG AI Service**.
+Specification for all HTTP and SSE endpoints exposed by **Common RAG AI Service**.
 
 ---
 
-## 1. Xác thực & Swagger UI
+## 1. Authentication & Swagger UI
 
-- Tất cả các endpoint thuộc nhóm `/api/*` đều bắt buộc truyền header:
+- Every endpoint under `/api/*` requires the following header:
   ```http
   X-API-Key: <SERVICE_API_KEY>
   ```
-- Thiếu hoặc sai API key sẽ trả về HTTP **401 Unauthorized**.
-- Khi đặt `ENVIRONMENT=develop` (hoặc `development` / `dev`), service bật sẵn tài liệu tương tác:
-  - Swagger UI: `http://127.0.0.1:8000/docs` (có sẵn nút **Authorize** để nhập `X-API-Key` một lần cho mọi request)
+- Missing or invalid keys return HTTP **401 Unauthorized**.
+- When `ENVIRONMENT=develop` (or `development` / `dev`), interactive API documentation is enabled:
+  - Swagger UI: `http://127.0.0.1:8000/docs` (includes an **Authorize** button to enter `X-API-Key` once for all requests)
   - ReDoc: `http://127.0.0.1:8000/redoc`
   - OpenAPI JSON: `http://127.0.0.1:8000/openapi.json`
-- Ở môi trường `production` (mặc định), các đường dẫn tài liệu trên bị tắt hoàn toàn.
+- In `production` (default), all documentation endpoints are disabled.
 
 ---
 
-## 2. Định dạng Response chung
+## 2. Standard Response Envelope
 
-Mọi endpoint trả về JSON (kể cả khi phát sinh lỗi 4xx/5xx) đều được chuẩn hoá theo vỏ bọc `BaseResponse`:
+All JSON endpoints (including 4xx/5xx error responses) follow the `BaseResponse` envelope:
 
 ```json
 {
   "status": "success | error",
-  "message": "Thông báo mô tả kết quả",
+  "message": "Human-readable status message",
   "data": {}
 }
 ```
 
-> **Ngoại lệ**: endpoint streaming `POST /api/chat/ask-stream` sử dụng định dạng **Server-Sent Events (`text/event-stream`)** với hợp đồng `StreamEvent` riêng để đảm bảo phát token theo thời gian thực.
+> **Exception**: `POST /api/chat/ask-stream` returns a **Server-Sent Events (`text/event-stream`)** stream using the `StreamEvent` contract so tokens can be delivered in real time.
 
 ---
 
-## 3. Danh sách Endpoint
+## 3. Endpoint Summary
 
-| Method | Endpoint | Xác thực | Mô tả |
+| Method | Endpoint | Auth | Description |
 | --- | --- | --- | --- |
-| `GET` | `/` | Không | Kiểm tra trạng thái service (Health check). |
-| `POST` | `/api/training/base-knowledge` | `X-API-Key` | Nạp tài liệu (`multipart/form-data`: `file`, `document_id`). Gửi lại cùng `document_id` sẽ ghi đè. |
-| `GET` | `/api/knowledge/chunks` | `X-API-Key` | Liệt kê toàn bộ chunk của một tài liệu theo đúng thứ tự gốc. |
-| `DELETE` | `/api/knowledge/documents` | `X-API-Key` | Xoá toàn bộ chunk thuộc một tài liệu. |
-| `DELETE` | `/api/knowledge/chunks/{chunk_id}` | `X-API-Key` | Xoá một chunk lẻ theo UUID. |
-| `POST` | `/api/chat/ask-stream` | `X-API-Key` | Hỏi đáp RAG trả về dạng streaming SSE (`text/event-stream`). |
-| `POST` | `/api/chat/summarize` | `X-API-Key` | Tóm tắt / cập nhật bản tóm tắt hội thoại (Rolling Summary cho backend chạy nền). |
+| `GET` | `/` | None | Service health check. |
+| `POST` | `/api/training/base-knowledge` | `X-API-Key` | Ingest a document (`multipart/form-data`: `file`, `document_id`). Re-uploading the same `document_id` overwrites previous chunks. |
+| `GET` | `/api/knowledge/chunks` | `X-API-Key` | List all stored chunks for a document in original order. |
+| `DELETE` | `/api/knowledge/documents` | `X-API-Key` | Delete all chunks belonging to a document. |
+| `DELETE` | `/api/knowledge/chunks/{chunk_id}` | `X-API-Key` | Delete a single chunk by UUID. |
+| `POST` | `/api/chat/ask-stream` | `X-API-Key` | Streaming RAG Q&A over SSE (`text/event-stream`). |
+| `POST` | `/api/chat/summarize` | `X-API-Key` | Generate or update a rolling conversation summary (for async backend jobs). |
 
 ---
 
-## 4. Chi tiết từng Endpoint
+## 4. Endpoint Details
 
 ### 4.1. Health Check
 
 - **Endpoint**: `GET /`
-- **Xác thực**: Không yêu cầu
+- **Auth**: None
 
-**Ví dụ `curl`:**
+**Example `curl`:**
 ```bash
 curl http://127.0.0.1:8000/
 ```
@@ -75,20 +75,20 @@ curl http://127.0.0.1:8000/
 
 ---
 
-### 4.2. Nạp tài liệu vào kho kiến thức
+### 4.2. Ingest Document into Knowledge Base
 
 - **Endpoint**: `POST /api/training/base-knowledge`
-- **Xác thực**: `X-API-Key`
+- **Auth**: `X-API-Key`
 - **Content-Type**: `multipart/form-data`
 
-**Tham số Form:**
+**Form Fields:**
 
-| Trường | Kiểu | Bắt buộc | Mô tả |
+| Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `document_id` | `string` | Có | Mã định danh tài liệu. Gửi lại cùng `document_id` sẽ tự động xoá chunk cũ và ghi đè. |
-| `file` | `file` | Có | File cần nạp (`.txt`, `.md`, `.pdf`, `.png`, `.jpg`, `.jpeg`). |
+| `document_id` | `string` | Yes | Unique document identifier. Re-uploading with the same `document_id` deletes old chunks before indexing new ones. |
+| `file` | `file` | Yes | Document file (`.txt`, `.md`, `.pdf`, `.png`, `.jpg`, `.jpeg`). |
 
-**Ví dụ `curl`:**
+**Example `curl`:**
 ```bash
 curl -X POST http://127.0.0.1:8000/api/training/base-knowledge \
   -H "X-API-Key: <SERVICE_API_KEY>" \
@@ -110,18 +110,18 @@ curl -X POST http://127.0.0.1:8000/api/training/base-knowledge \
 
 ---
 
-### 4.3. Lấy danh sách chunk của một tài liệu
+### 4.3. List Chunks for a Document
 
 - **Endpoint**: `GET /api/knowledge/chunks`
-- **Xác thực**: `X-API-Key`
+- **Auth**: `X-API-Key`
 
 **Query Parameters:**
 
-| Tham số | Kiểu | Bắt buộc | Mô tả |
+| Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `document_id` | `string` | Có | Mã định danh tài liệu cần xem chunk. |
+| `document_id` | `string` | Yes | Identifier of the document to inspect. |
 
-**Ví dụ `curl`:**
+**Example `curl`:**
 ```bash
 curl -H "X-API-Key: <SERVICE_API_KEY>" \
   "http://127.0.0.1:8000/api/knowledge/chunks?document_id=doc-001"
@@ -138,13 +138,13 @@ curl -H "X-API-Key: <SERVICE_API_KEY>" \
     "chunks": [
       {
         "id": "550e8400-e29b-41d4-a716-446655440000",
-        "content": "[sample.md > Giới thiệu]\nNội dung đoạn văn bản...",
+        "content": "[sample.md > Overview]\nDocument content...",
         "metadata": {
           "document_id": "doc-001",
           "source": "sample.md",
           "file_type": "md",
           "chunk_index": 0,
-          "h1": "Giới thiệu"
+          "h1": "Overview"
         }
       }
     ]
@@ -154,18 +154,18 @@ curl -H "X-API-Key: <SERVICE_API_KEY>" \
 
 ---
 
-### 4.4. Xoá toàn bộ kiến thức của một tài liệu
+### 4.4. Delete All Knowledge for a Document
 
 - **Endpoint**: `DELETE /api/knowledge/documents`
-- **Xác thực**: `X-API-Key`
+- **Auth**: `X-API-Key`
 
 **Query Parameters:**
 
-| Tham số | Kiểu | Bắt buộc | Mô tả |
+| Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `document_id` | `string` | Có | Mã định danh tài liệu cần xoá toàn bộ chunk. |
+| `document_id` | `string` | Yes | Identifier of the document to delete. |
 
-**Ví dụ `curl`:**
+**Example `curl`:**
 ```bash
 curl -X DELETE \
   -H "X-API-Key: <SERVICE_API_KEY>" \
@@ -186,18 +186,18 @@ curl -X DELETE \
 
 ---
 
-### 4.5. Xoá một chunk lẻ
+### 4.5. Delete a Single Chunk
 
 - **Endpoint**: `DELETE /api/knowledge/chunks/{chunk_id}`
-- **Xác thực**: `X-API-Key`
+- **Auth**: `X-API-Key`
 
 **Path Parameters:**
 
-| Tham số | Kiểu | Bắt buộc | Mô tả |
+| Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `chunk_id` | `string (UUID)` | Có | UUID của chunk lấy từ `GET /api/knowledge/chunks`. |
+| `chunk_id` | `string (UUID)` | Yes | Chunk UUID obtained from `GET /api/knowledge/chunks`. |
 
-**Ví dụ `curl`:**
+**Example `curl`:**
 ```bash
 curl -X DELETE \
   -H "X-API-Key: <SERVICE_API_KEY>" \
@@ -217,80 +217,80 @@ curl -X DELETE \
 
 ---
 
-### 4.6. Hỏi đáp RAG Streaming (SSE)
+### 4.6. Streaming RAG Q&A (SSE)
 
 - **Endpoint**: `POST /api/chat/ask-stream`
-- **Xác thực**: `X-API-Key`
+- **Auth**: `X-API-Key`
 - **Content-Type**: `application/json`
-- **Response Content-Type**: `text/event-stream` (kèm header `Cache-Control: no-cache`, `X-Accel-Buffering: no`)
+- **Response Content-Type**: `text/event-stream` (includes `Cache-Control: no-cache` and `X-Accel-Buffering: no`)
 
 **Request Body:**
 
-| Trường | Kiểu | Bắt buộc | Mô tả |
+| Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `question` | `string` | Có | Câu hỏi hiện tại của người dùng. |
-| `history` | `list[ChatMessage]` | Không | Các lượt hội thoại gần nhất theo thứ tự **cũ → mới** (mặc định `[]`). Tự động cắt theo `MAX_HISTORY_MESSAGES` & `MAX_HISTORY_CHARS`. |
-| `summary` | `string` | Không | Bản tóm tắt các lượt hội thoại cũ hơn (mặc định `""`), do backend lưu từ `/api/chat/summarize` và gửi sang. |
+| `question` | `string` | Yes | Current user question. |
+| `history` | `list[ChatMessage]` | No | Recent conversation turns ordered **oldest → newest** (default `[]`). Automatically trimmed by `MAX_HISTORY_MESSAGES` and `MAX_HISTORY_CHARS`. Each item has `role` (`"user"` \| `"assistant"`) and `content` (`string`). |
+| `summary` | `string` | No | Rolling summary of earlier turns (default `""`), stored by the calling backend via `/api/chat/summarize`. |
 
-**Ví dụ `curl`:**
+**Example `curl`:**
 ```bash
 curl -N -X POST http://127.0.0.1:8000/api/chat/ask-stream \
   -H "X-API-Key: <SERVICE_API_KEY>" \
   -H "Content-Type: application/json" \
   -d '{
-    "question": "Sản phẩm A có tính năng gì?",
-    "summary": "Khách hàng là doanh nghiệp đang tìm hiểu các gói sản phẩm.",
+    "question": "What features does Product A include?",
+    "summary": "The user is an enterprise customer evaluating available plans.",
     "history": [
-      {"role": "user", "content": "Hệ thống có những sản phẩm nào?"},
-      {"role": "assistant", "content": "Hệ thống gồm Sản phẩm A và Sản phẩm B."}
+      {"role": "user", "content": "What products do you offer?"},
+      {"role": "assistant", "content": "We offer Product A and Product B."}
     ]
   }'
 ```
 
-**Định dạng sự kiện SSE trả về (`StreamEvent`):**
+**SSE Event Contract (`StreamEvent`):**
 
-Mỗi dòng là một JSON object có trường `type`:
+Each event is a JSON object containing a `type` field:
 
-| `type` | Các trường đi kèm | Ý nghĩa |
+| `type` | Additional Fields | Meaning |
 | --- | --- | --- |
-| `"token"` | `content: string` | Một mẩu chữ tiếp theo của câu trả lời. |
-| `"done"` | *(không)* | Đã sinh xong toàn bộ câu trả lời. |
-| `"error"` | `message: string` | Có lỗi xảy ra giữa chừng trong lúc stream. |
+| `"token"` | `content: string` | Next generated text chunk. |
+| `"done"` | *(none)* | Generation completed successfully. |
+| `"error"` | `message: string` | An error occurred mid-stream. |
 
-**Ví dụ luồng SSE thành công:**
+**Example successful stream:**
 ```text
-data: {"type":"token","content":"Sản phẩm A "}
+data: {"type":"token","content":"Product A "}
 
-data: {"type":"token","content":"hỗ trợ..."}
+data: {"type":"token","content":"includes..."}
 
 data: {"type":"done"}
 ```
 
-**Ví dụ khi lỗi giữa chừng:**
+**Example mid-stream error:**
 ```text
 data: {"type":"error","message":"Something went wrong while generating answer"}
 ```
 
-> **Lưu ý phía client**: luôn kiểm tra trường `type` để phân biệt kết thúc thành công (`done`) và lỗi (`error`), không chỉ dựa vào việc đóng kết nối HTTP.
+> **Client note**: always inspect `type` to distinguish a clean completion (`done`) from a mid-stream failure (`error`); do not assume connection closure means success.
 
 ---
 
-### 4.7. Tóm tắt lịch sử hội thoại (Rolling Summary)
+### 4.7. Summarize Conversation History (Rolling Summary)
 
 - **Endpoint**: `POST /api/chat/summarize`
-- **Xác thực**: `X-API-Key`
+- **Auth**: `X-API-Key`
 - **Content-Type**: `application/json`
 
-Dùng cho mô hình **Hybrid Context Window**: backend chính gọi endpoint này **bất đồng bộ (background job)** sau mỗi N lượt chat để gộp các tin nhắn cũ vào `existing_summary`, lưu bản tóm tắt mới vào DB rồi truyền vào trường `summary` của `/api/chat/ask-stream`.
+Supports the **Hybrid Context Window** pattern: the calling backend invokes this endpoint **asynchronously (background job)** every N turns to fold older messages into `existing_summary`, persists the updated summary, and passes it as `summary` to `/api/chat/ask-stream`.
 
 **Request Body:**
 
-| Trường | Kiểu | Bắt buộc | Mô tả |
+| Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `existing_summary` | `string` | Không | Bản tóm tắt cũ trước đó (mặc định `""`). |
-| `messages` | `list[ChatMessage]` | Có (`>= 1`) | Các tin nhắn mới cần gộp vào bản tóm tắt (thứ tự cũ → mới). |
+| `existing_summary` | `string` | No | Prior conversation summary (default `""`). |
+| `messages` | `list[ChatMessage]` | Yes (`>= 1`) | New messages to merge into the summary (oldest → newest). |
 
-**Ví dụ `curl`:**
+**Example `curl`:**
 ```bash
 curl -X POST http://127.0.0.1:8000/api/chat/summarize \
   -H "X-API-Key: <SERVICE_API_KEY>" \
@@ -298,8 +298,8 @@ curl -X POST http://127.0.0.1:8000/api/chat/summarize \
   -d '{
     "existing_summary": "",
     "messages": [
-      {"role": "user", "content": "Tôi là khách doanh nghiệp gói Enterprise ở TP.HCM."},
-      {"role": "assistant", "content": "Chào bạn, tôi có thể hỗ trợ gì cho gói Enterprise?"}
+      {"role": "user", "content": "I am an Enterprise plan customer based in Singapore."},
+      {"role": "assistant", "content": "Welcome! How can I assist with your Enterprise plan?"}
     ]
   }'
 ```
@@ -310,7 +310,7 @@ curl -X POST http://127.0.0.1:8000/api/chat/summarize \
   "status": "success",
   "message": "Conversation summarized successfully",
   "data": {
-    "summary": "Người dùng là khách hàng doanh nghiệp đang sử dụng gói Enterprise tại TP.HCM."
+    "summary": "The user is an Enterprise plan customer based in Singapore."
   }
 }
 ```

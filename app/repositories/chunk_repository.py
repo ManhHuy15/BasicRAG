@@ -8,15 +8,14 @@ from dto.response import ChunkData
 logger = logging.getLogger(__name__)
 
 # =============================================================================
-# Nơi DUY NHẤT chạy SQL thô lên bảng của LangChain.
+# The ONLY place that runs raw SQL against LangChain's tables.
 #
-# Vì sao gom một chỗ: langchain_pg_embedding / langchain_pg_collection là bảng do
-# THƯ VIỆN NGOÀI tạo và sở hữu. Nếu LangChain đổi schema khi nâng version, ta chỉ
-# phải sửa đúng file này. Rải SQL khắp các service là mỗi lần nâng version lại đi
-# dò từng chỗ.
+# Why isolate it here: langchain_pg_embedding / langchain_pg_collection are
+# created and owned by an EXTERNAL library. If LangChain changes its schema on
+# upgrade, only this file needs updating instead of hunting SQL across services.
 #
-# Vì sao phải viết SQL thô: PGVector 0.0.17 chỉ xoá được theo id (adelete(ids=...)),
-# KHÔNG hỗ trợ xoá theo metadata filter, cũng không có API liệt kê chunk.
+# Why raw SQL is needed: PGVector only supports deletion by ID (adelete(ids=...));
+# it does not provide metadata-filtered deletion or chunk listing APIs.
 # =============================================================================
 
 _DELETE_BY_SOURCE_SQL = text(
@@ -29,7 +28,7 @@ _DELETE_BY_SOURCE_SQL = text(
     """
 )
 
-# Vẫn ràng buộc theo collection để không lỡ tay xoá chunk của collection khác.
+# Scoped to the collection so we never accidentally delete chunks from another collection.
 _DELETE_BY_ID_SQL = text(
     """
     DELETE FROM langchain_pg_embedding e
@@ -40,7 +39,7 @@ _DELETE_BY_ID_SQL = text(
     """
 )
 
-# KHÔNG lấy cột `embedding` — vector 1536 chiều, kéo về chỉ tổ nặng mà UI không dùng.
+# Intentionally omit the `embedding` column — 1536-dim vectors are heavy and unused by the UI.
 _SELECT_BY_SOURCE_SQL = text(
     """
     SELECT e.id, e.document, e.cmetadata
@@ -54,14 +53,14 @@ _SELECT_BY_SOURCE_SQL = text(
 
 
 class ChunkRepository:
-    """Truy cập trực tiếp bảng vector của LangChain."""
+    """Direct repository for LangChain's pgvector tables."""
 
     def __init__(self, engine: AsyncEngine, collection_name: str):
         self.engine = engine
         self.collection_name = collection_name
 
     async def delete_by_source(self, source: str) -> int:
-        """Xoá mọi chunk của một tài liệu. Trả về số chunk đã xoá."""
+        """Delete all chunks belonging to a document. Returns the number of deleted rows."""
         async with self.engine.begin() as conn:
             result = await conn.execute(
                 _DELETE_BY_SOURCE_SQL,
@@ -70,8 +69,7 @@ class ChunkRepository:
             return result.rowcount or 0
 
     async def get_by_source(self, source: str) -> list[ChunkData]:
-        """Liệt kê chunk của một tài liệu, theo đúng thứ tự trong tài liệu.
-        """
+        """List all chunks for a document in their original document order."""
         async with self.engine.connect() as conn:
             result = await conn.execute(
                 _SELECT_BY_SOURCE_SQL,
@@ -87,7 +85,7 @@ class ChunkRepository:
             ]
 
     async def delete_by_id(self, chunk_id: str) -> bool:
-        """Xoá một chunk lẻ. Trả về True nếu có xoá được."""
+        """Delete a single chunk by ID. Returns True if a row was deleted."""
         async with self.engine.begin() as conn:
             result = await conn.execute(
                 _DELETE_BY_ID_SQL,

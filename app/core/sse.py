@@ -2,12 +2,11 @@ from dto.response import StreamEvent
 
 
 def format_sse(event: StreamEvent) -> str:
-    """Đóng gói một sự kiện theo chuẩn Server-Sent Events.
+    """Serialize an event as a Server-Sent Events frame.
 
-    Khung SSE: mỗi sự kiện là dòng "data: <payload>" và kết thúc bằng MỘT DÒNG TRỐNG.
+    SSE framing: each event is a `data: <payload>` line terminated by a blank line.
 
-    Dùng JSON là chủ ý: json escape mọi ký tự xuống dòng bên trong nội dung thành \\n,
-    nên chuỗi JSON luôn nằm gọn trên một dòng. Nếu đẩy text thô, một câu trả lời có
-    xuống dòng sẽ làm VỠ khung SSE (client tưởng sự kiện đã kết thúc giữa chừng).
+    JSON is used intentionally because it escapes embedded newlines as `\\n`, keeping
+    the payload on a single line. Raw multiline text would break SSE framing.
     """
     return f"data: {event.model_dump_json(exclude_none=True)}\n\n"

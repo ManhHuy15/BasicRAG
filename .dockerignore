@@ -1,7 +1,7 @@
-# Mọi thứ ở đây KHÔNG được gửi cho Docker daemon khi build.
-# Dockerfile chỉ cần `requirements.txt` và `app/`.
+# Everything listed here is EXCLUDED from the Docker build context.
+# The Dockerfile only needs `requirements.txt` and `app/`.
 
-# --- Virtual environments (rất nặng, tuyệt đối không gửi lên build context) ---
+# --- Virtual environments (very large, never send to build context) ---
 venv
 .venv
 env
@@ -17,7 +17,7 @@ ENV
 .coverage
 htmlcov
 
-# --- Secrets & Env (bơm qua --env-file / docker-compose khi chạy, không nướng vào image) ---
+# --- Secrets & Env (inject via --env-file / docker-compose at runtime, never bake into image) ---
 .env
 .env.*
 
@@ -31,7 +31,7 @@ htmlcov
 Thumbs.db
 desktop.ini
 
-# --- Tài liệu & file không cần trong runtime container ---
+# --- Documentation & non-runtime files ---
 docs
 README.md
 rag.bat

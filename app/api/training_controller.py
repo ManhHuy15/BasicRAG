@@ -18,9 +18,9 @@ async def train_with_file(
     request: TrainFileRequest = Depends(),
     training_service: TrainingServiceInterface = Depends(get_training_service),
 ):
-    """Nạp kiến thức từ file (TXT, MD, PDF, PNG, JPG).
+    """Ingest knowledge from an uploaded file (TXT, MD, PDF, PNG, JPG).
 
-    Gửi lại cùng document_id sẽ GHI ĐÈ kiến thức cũ của tài liệu đó,
-    không nhân đôi dữ liệu.
+    Re-uploading with the same `document_id` OVERWRITES existing chunks for that
+    document instead of creating duplicates.
     """
     return await training_service.train_from_file(request)

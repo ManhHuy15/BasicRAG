@@ -1,12 +1,11 @@
-"""Mọi Protocol của dự án nằm dưới package này.
+"""All project Protocols live under this package.
 
-Chia 3 nhóm theo vai trò:
-  - repositories : truy cập dữ liệu
-  - services     : logic nghiệp vụ
-  - components   : công cụ được service dùng (đọc file, cắt chunk)
+Grouped into 3 categories by responsibility:
+  - repositories : data access
+  - services     : business logic
+  - components   : helpers used by services (file loading, chunking)
 
-Re-export hết ở đây để `from interfaces import X` vẫn chạy như cũ — chia file
-là để dễ đọc, KHÔNG phải để bắt mọi nơi đổi import.
+Re-exported here so `from interfaces import X` remains stable even when split across files.
 """
 
 from interfaces.components import ChunkerInterface, FileLoaderInterface
