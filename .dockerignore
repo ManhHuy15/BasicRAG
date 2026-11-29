@@ -1,0 +1,41 @@
+# Mọi thứ ở đây KHÔNG được gửi cho Docker daemon khi build.
+# Dockerfile chỉ cần `requirements.txt` và `app/`.
+
+# --- Virtual environments (rất nặng, tuyệt đối không gửi lên build context) ---
+venv
+.venv
+env
+ENV
+
+# --- Python cache & test/lint artifacts ---
+**/__pycache__
+**/*.py[cod]
+**/*$py.class
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+htmlcov
+
+# --- Secrets & Env (bơm qua --env-file / docker-compose khi chạy, không nướng vào image) ---
+.env
+.env.*
+
+# --- Git & IDE & OS ---
+.git
+.gitignore
+.dockerignore
+.vscode
+.idea
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Tài liệu & file không cần trong runtime container ---
+docs
+README.md
+rag.bat
+setup_db.sql
+requirements.in
+*.log
+*.pid

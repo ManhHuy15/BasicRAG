@@ -1,0 +1,112 @@
+# ╔══════════════════════════════════════════════════════════════════════════╗
+# ║  BẢN KHOÁ — MÁY SINH RA. ĐỪNG SỬA TAY.                                   ║
+# ║  Muốn thêm/nâng thư viện: sửa requirements.in rồi sinh lại file này.      ║
+# ╚══════════════════════════════════════════════════════════════════════════╝
+#
+# VÌ SAO GHIM HẾT, KỂ CẢ PHỤ THUỘC GIÁN TIẾP:
+#   Trước đây file này chỉ ghi tên, không ghi version -> mỗi lần build kéo bản MỚI NHẤT.
+#   Đã đo thật: cùng một file, hai lần build cách nhau vài ngày ra 5 thư viện khác version
+#   (fastapi, uvicorn, langchain, langchain-openai, openai). Nghĩa là:
+#     · Build hôm nay chạy, build tuần sau hỏng — mà KHÔNG đổi một dòng code nào.
+#     · Lỗi trên server không tái hiện được ở máy dev (hai bên khác version).
+#   Và nguy hiểm nhất là thư viện GIÁN TIẾP: bạn ghim `langchain` nhưng `langchain-core`
+#   vẫn tự nhảy version -> vẫn vỡ. Nên phải ghim TẤT CẢ.
+#
+# SINH LẠI BẢN KHOÁ (chạy trong Docker để lấy đúng bản Linux của production —
+# KHÔNG dùng venv trên Windows, nó lẫn thư viện riêng của Windows):
+#
+#   docker build -t rag-lock -f - . <<'DOCKERFILE'
+#   FROM python:3.11-slim
+#   COPY requirements.in .
+#   RUN pip install --no-cache-dir -r requirements.in
+#   DOCKERFILE
+#   docker run --rm rag-lock pip freeze > requirements.lock.tmp
+#   # rồi chép nội dung requirements.lock.tmp vào đây (giữ lại phần chú thích này)
+#
+# Sau khi sinh lại: BẮT BUỘC chạy thử thật (hỏi chatbot một câu) rồi mới commit.
+#
+# Sinh lúc: 2026-07 · Python 3.11-slim (Debian 12)
+
+aiohappyeyeballs==2.7.1
+aiohttp==3.14.1
+aiosignal==1.4.0
+annotated-doc==0.0.4
+annotated-types==0.7.0
+anyio==4.14.2
+asyncpg==0.31.0
+attrs==26.1.0
+certifi==2026.6.17
+charset-normalizer==3.4.9
+click==8.4.2
+distro==1.9.0
+fastapi==0.139.2
+frozenlist==1.8.0
+greenlet==3.5.3
+h11==0.16.0
+httpcore==1.0.9
+httpx-sse==0.4.3
+httpx==0.28.1
+idna==3.18
+jiter==0.16.0
+jsonpatch==1.33
+jsonpointer==3.1.1
+langchain-classic==1.0.8
+langchain-community==0.4.2
+langchain-core==1.4.9
+langchain-openai==1.3.5
+langchain-postgres==0.0.17
+langchain-protocol==0.0.18
+langchain-text-splitters==1.1.2
+langchain==1.3.14
+langgraph-checkpoint==4.1.1
+langgraph-prebuilt==1.1.0
+langgraph-sdk==0.4.2
+langgraph==1.2.9
+langsmith==0.10.5
+multidict==6.7.1
+numpy==2.4.6
+openai==2.46.0
+orjson==3.11.9
+ormsgpack==1.12.2
+packaging==26.2
+pgvector==0.3.6
+pillow==12.3.0
+propcache==0.5.2
+psycopg-binary==3.3.4
+psycopg-pool==3.3.1
+psycopg2-binary==2.9.12
+psycopg==3.3.4
+pydantic-settings==2.14.2
+pydantic==2.13.4
+pydantic_core==2.46.4
+flatbuffers==25.12.19
+networkx==3.7
+onnxruntime==1.32.0
+protobuf==7.36.2
+psutil==7.2.2
+pymupdf==2.2
+pymupdf-layout==2.2
+pymupdf4llm==2.2
+pytesseract==0.3.13
+python-dotenv==1.2.2
+python-multipart==0.0.32
+PyYAML==6.0.3
+regex==2026.7.10
+requests-toolbelt==1.0.0
+requests==2.34.2
+sniffio==1.3.1
+SQLAlchemy==2.0.51
+starlette==1.3.1
+tabulate==0.10.0
+tenacity==9.1.4
+tiktoken==0.13.0
+tqdm==4.68.4
+typing-inspection==0.4.2
+typing_extensions==4.16.0
+urllib3==2.7.0
+uuid_utils==0.17.0
+uvicorn==0.51.0
+websockets==15.0.1
+xxhash==3.8.1
+yarl==1.24.2
+zstandard==0.25.0

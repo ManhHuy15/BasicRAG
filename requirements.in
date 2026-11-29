@@ -1,0 +1,40 @@
+# NGUỒN cho người viết — chỉ liệt kê thư viện DÙNG TRỰC TIẾP, không ghi version.
+#
+# Đây KHÔNG phải file được cài. Thứ được cài là `requirements.txt` — bản KHOÁ đầy đủ
+# (mọi thư viện, kể cả phụ thuộc gián tiếp, đều ghim đúng version).
+#
+# Quan hệ giống hệt bên frontend, thứ bạn đã quen:
+#     requirements.in   <->  package.json        (ý muốn của người viết)
+#     requirements.txt  <->  package-lock.json   (bản khoá chính xác, máy sinh ra)
+#
+# ── THÊM / NÂNG CẤP THƯ VIỆN ─────────────────────────────────────────────────
+#   1. Sửa file NÀY
+#   2. Sinh lại bản khoá (xem hướng dẫn ở đầu requirements.txt)
+#   3. Commit CẢ HAI file
+#
+# Sửa mỗi file này rồi build là KHÔNG có tác dụng gì — Dockerfile cài requirements.txt.
+
+fastapi
+uvicorn
+pydantic
+pydantic-settings
+python-dotenv
+python-multipart
+
+# RAG
+langchain
+langchain-community
+langchain-openai
+langchain-postgres
+openai
+
+# Vector store trên Postgres
+pgvector
+psycopg[binary]
+psycopg2-binary
+
+# Đọc file
+pymupdf
+pymupdf4llm
+pytesseract
+Pillow
